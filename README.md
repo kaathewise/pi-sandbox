@@ -7,7 +7,7 @@ A self-contained [Docker Sandboxes (`sbx`) v3 workload kit](https://docs.docker.
 - **Base image:** `docker.io/sbx/pi:latest` (Debian 13 DHI, Node 24, Pi, git, gh, ripgrep, fd, jq, nested Docker daemon)
 - **Pi-Bolt runtime (default):** Installs [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) into `~/.pi-bolt` and wraps `~/.local/bin/pi` → `pi-bolt --herdr-pi` (switch back to upstream Node Pi with `--kit-arg piBolt=false` or `pi-sbx --no-pi-bolt`)
 - **Pi packages:** `npm:pi-web-search` (`web_search`, `url_context`) and `git:github.com/sshkeda/pi-read` (native PDF/audio/video `read`)
-- **Herdr:** Static Linux `herdr` binary, `herdr integration install pi` (for upstream Pi; Pi-Bolt uses its built-in Herdr integration via `--herdr-pi`), headless `startup` hook (`setsid -f herdr server`), `config/herdr.toml`, and `pi/agent/skills/herdr-subagents/SKILL.md` (subagents in new tabs)
+- **Herdr:** Static Linux `herdr` binary, `herdr integration install pi` (for upstream Pi; Pi-Bolt uses its built-in Herdr integration via `--herdr-pi`), headless `startup` hook (`setsid -f herdr server`), `config/herdr.toml`, and `pi/agent/skills/herdr-subagents/SKILL.md` (subagents in new workspaces)
 - **Custom instructions:** `pi/agent/AGENTS.md` baked directly to `/home/agent/.pi/agent/AGENTS.md` (omits `com.docker.sandbox/agent-context` so `sandboxd` does not prepend its default preamble)
 - **Auth & network:** Proxy-managed Google Gemini (`GEMINI_API_KEY` via `sbx secret`), keeping real API keys on the host
 - **Launcher:** `bin/pi-sbx` to start, stop, reconnect, and remove sandboxes from any project directory

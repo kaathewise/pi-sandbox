@@ -21,12 +21,14 @@ RUN set -eux; \
     curl -fsSL "https://github.com/herdrdev/herdr/releases/download/v${HERDR_VERSION}/herdr-linux-${HERDR_ARCH}" \
       -o /usr/local/bin/herdr; \
     chmod 0755 /usr/local/bin/herdr; \
+    usermod -s /bin/bash agent; \
     mkdir -p /home/agent/.config/herdr; \
     chown -R agent:agent /home/agent/.config/herdr
 
 USER agent
 
-ENV PIBOLT_NO_AUTO_UPDATE=1
+ENV SHELL=/bin/bash \
+    PIBOLT_NO_AUTO_UPDATE=1
 
 RUN mkdir -p /home/agent/.pi/agent/extensions /home/agent/.local/bin
 

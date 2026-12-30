@@ -171,6 +171,6 @@ capabilities:
           user: agent
           background: true
           command:
-            - sh
+            - /bin/bash
             - -c
-            - herdr status --json 2>/dev/null | jq -e '.server.running == true' >/dev/null 2>&1 || setsid -f herdr server </dev/null >/dev/null 2>&1
+            - export SHELL=/bin/bash; herdr status --json 2>/dev/null | jq -e '.server.running == true' >/dev/null 2>&1 || setsid -f herdr server </dev/null >/dev/null 2>&1

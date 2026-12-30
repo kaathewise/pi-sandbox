@@ -9,13 +9,13 @@ This skill describes how to launch, monitor, and communicate with subagents usin
 
 ## 1. Launch a subagent
 
-Always create a new **tab** in the current workspace for the subagent (do not split the current pane and do not create a new workspace):
+Always create a new **workspace** for the subagent (do not split the current pane and do not add tabs to the current workspace):
 
 ```bash
-herdr tab create --cwd "$PWD" --no-focus
+herdr workspace create --cwd "$PWD" --label <unique-agent-name> --no-focus
 ```
 
-Extract `.result.root_pane.pane_id` (and `.result.tab.tab_id` for cleanup later) from the JSON response, then start a `pi` subagent in that pane (always use `--kind pi`):
+Extract `.result.root_pane.pane_id` (and `.result.workspace.workspace_id` for cleanup later) from the JSON response, then start a `pi` subagent in that pane (always use `--kind pi`):
 ```bash
 herdr agent start <unique-agent-name> --kind pi --pane <returned-pane-id>
 ```
@@ -33,7 +33,7 @@ This opens the newly forked session without modifying the parent's session. Note
 
 ## 2. Track subagent's state
 
-To list all active agents (their names, statuses, and `tab_id`s):
+To list all active agents (their names, statuses, and `workspace_id`s):
 ```bash
 herdr agent list
 ```
@@ -73,7 +73,7 @@ For complex or large responses, the parent should explicitly instruct the subage
 
 ## 5. Clean up a subagent
 
-There is no `herdr agent stop` command. When a subagent is finished, close its tab using the `.result.tab.tab_id` returned by `herdr tab create` (or from `herdr agent list`):
+There is no `herdr agent stop` command. When a subagent is finished, close its workspace using the `.result.workspace.workspace_id` returned by `herdr workspace create` (or from `herdr agent list`):
 ```bash
-herdr tab close <tab-id>
+herdr workspace close <workspace-id>
 ```
