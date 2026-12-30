@@ -5,7 +5,7 @@ description: "Launch, track, and communicate with subagents using Herdr. Use thi
 
 # Herdr Subagents
 
-This skill describes how to launch, monitor, and communicate with subagents using Herdr. Before executing these commands, verify you are running inside a Herdr-managed pane by ensuring `test "${HERDR_ENV:-}" = 1` passes.
+This skill describes how to launch, monitor, and communicate with subagents using Herdr.
 
 ## 1. Launch a subagent
 
@@ -15,15 +15,30 @@ Always create a new **tab** in the current workspace for the subagent (do not sp
 herdr tab create --cwd "$PWD" --no-focus
 ```
 
-Extract `.result.root_pane.pane_id` from the JSON response, then start the subagent in that pane:
+Extract `.result.root_pane.pane_id` (and `.result.tab.tab_id` for cleanup later) from the JSON response, then start a `pi` subagent in that pane (always use `--kind pi`):
 ```bash
-herdr agent start <unique-agent-name> --kind <agent-kind> --pane <returned-pane-id>
+herdr agent start <unique-agent-name> --kind pi --pane <returned-pane-id>
 ```
-*Note: Wait for the subagent to become `idle` before interacting with it.*
+*Note: `herdr agent start` waits for interactive readiness (default `--timeout 30000`). If the returned status is not yet `idle`, run `herdr agent wait <unique-agent-name> --until idle` before interacting with it.*
+
+### Forking parent context (optional)
+
+By default, start a fresh subagent for self-contained tasks or unbiased reviews. If the subagent needs the parent's prior conversation history (e.g., parallel exploration from deep investigation context), call the `fork_session` tool first to create a clean forked session file ending at the last completed turn (excluding the current user prompt and in-flight tool calls), then launch the subagent with `--session`:
+
+```bash
+herdr agent start <unique-agent-name> --kind pi --pane <returned-pane-id> -- --session "<forked-session-file>"
+```
+
+This opens the newly forked session without modifying the parent's session. Note that the forked subagent inherits the full prior context size (increasing input token cost).
 
 ## 2. Track subagent's state
 
-To monitor the subagent's lifecycle state (such as `idle`, `working`, `blocked`, or `done`), retrieve its status:
+To list all active agents (their names, statuses, and `tab_id`s):
+```bash
+herdr agent list
+```
+
+To monitor a specific subagent's lifecycle state (such as `idle`, `working`, `blocked`, or `done`), retrieve its status:
 ```bash
 herdr agent get <unique-agent-name>
 ```
@@ -33,7 +48,7 @@ To block execution until the subagent reaches a specific state:
 herdr agent wait <unique-agent-name> --until <desired-state> --timeout 120000
 ```
 
-To inspect the subagent's terminal output to understand its progress:
+To inspect the subagent's terminal output to understand its progress (outputs plain text, not JSON):
 ```bash
 herdr agent read <unique-agent-name> --source recent-unwrapped --lines 120
 ```
@@ -55,3 +70,10 @@ herdr agent send-keys <unique-agent-name> enter
 Subagents communicate back to the parent agent primarily through their terminal output, which the parent reads using `herdr agent read`. 
 
 For complex or large responses, the parent should explicitly instruct the subagent in its prompt to write the final response to a Markdown file in a temporary directory and reply *only* with the file path. The parent agent can then read that file directly from the filesystem.
+
+## 5. Clean up a subagent
+
+There is no `herdr agent stop` command. When a subagent is finished, close its tab using the `.result.tab.tab_id` returned by `herdr tab create` (or from `herdr agent list`):
+```bash
+herdr tab close <tab-id>
+```
