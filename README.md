@@ -5,8 +5,9 @@ A self-contained [Docker Sandboxes (`sbx`) v3 workload kit](https://docs.docker.
 ## What's included
 
 - **Base image:** `docker.io/sbx/pi:latest` (Debian 13 DHI, Node 24, Pi, git, gh, ripgrep, fd, jq, nested Docker daemon)
+- **Pi-Bolt runtime (default):** Installs [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) into `~/.pi-bolt` and wraps `~/.local/bin/pi` → `pi-bolt --herdr-pi` (switch back to upstream Node Pi with `--kit-arg piBolt=false` or `pi-sbx --no-pi-bolt`)
 - **Pi packages:** `npm:pi-web-search` (`web_search`, `url_context`) and `git:github.com/sshkeda/pi-read` (native PDF/audio/video `read`)
-- **Herdr:** Static Linux `herdr` binary, `herdr integration install pi`, headless `startup` hook (`setsid -f herdr server`), `config/herdr.toml`, and `pi/agent/skills/herdr-subagents/SKILL.md` (subagents in new tabs)
+- **Herdr:** Static Linux `herdr` binary, `herdr integration install pi` (for upstream Pi; Pi-Bolt uses its built-in Herdr integration via `--herdr-pi`), headless `startup` hook (`setsid -f herdr server`), `config/herdr.toml`, and `pi/agent/skills/herdr-subagents/SKILL.md` (subagents in new tabs)
 - **Custom instructions:** `pi/agent/AGENTS.md` baked directly to `/home/agent/.pi/agent/AGENTS.md` (omits `com.docker.sandbox/agent-context` so `sandboxd` does not prepend its default preamble)
 - **Auth & network:** Proxy-managed Google Gemini (`GEMINI_API_KEY` via `sbx secret`), keeping real API keys on the host
 - **Launcher:** `bin/pi-sbx` to start, stop, reconnect, and remove sandboxes from any project directory
@@ -52,11 +53,12 @@ Options work after any subcommand:
 
 ```bash
 pi-sbx -n my-proj -m google/gemini-4-neon -t high -- --continue
+pi-sbx --no-pi-bolt -n my-proj-node
 pi-sbx stop -n my-proj
 pi-sbx rm -n my-proj
 ```
 
-Environment defaults: `PI_SBX_MODEL` (`google/gemini-4-neon`), `PI_SBX_THINKING` (`high`).
+Environment defaults: `PI_SBX_MODEL` (`google/gemini-4-neon`), `PI_SBX_THINKING` (`high`), `PI_SBX_PI_BOLT` (`true`/`false`, unset uses kit default `true`).
 
 Validate the kit after making changes:
 
@@ -70,7 +72,8 @@ sbx kit validate /path/to/pi-sandbox
 - **Add Pi packages or extensions:** Add `RUN pi install ...` lines to `pi-sandbox.dockerfile` (the `settings.json` lifecycle hook merges via `jq` so baked packages are preserved).
 - **Add skills, prompts, themes, or other Pi config:** Drop files under `pi/agent/` (e.g. `pi/agent/skills/<skill-name>/SKILL.md`)—the whole directory is copied into `/home/agent/.pi/agent/`.
 - **Add OS packages or tools:** Install as `USER root` in `pi-sandbox.dockerfile` (before `USER agent`).
-- **Update Pi or Herdr version:** Bump `args.piVersion.default` / `args.herdrVersion.default` in `pi-sandbox.yaml` (and matching `ARG` defaults in `pi-sandbox.dockerfile`), or pass `--kit-arg piVersion=X.Y.Z`.
+- **Switch between Pi-Bolt and upstream Pi:** Pi-Bolt is enabled by default; pass `--no-pi-bolt` to `pi-sbx`, `--kit-arg piBolt=false` to `sbx run`, or `--build-arg USE_PI_BOLT=false` to `docker build` to use upstream Node Pi (optional `--kit-arg piBoltVariant=jit|x64-baseline|...` when using Pi-Bolt).
+- **Update Pi, Pi-Bolt, or Herdr version:** Bump `args.piVersion.default` / `args.piBoltVersion.default` / `args.herdrVersion.default` in `pi-sandbox.yaml` (and matching `ARG` defaults in `pi-sandbox.dockerfile`), or pass `--kit-arg piVersion=X.Y.Z` / `--kit-arg piBoltVersion=X.Y.Z`.
 - **Add another LLM provider or allowed domain:** Add hostnames to `capabilities` → `com.docker.sandbox/network-policy@1` and add a matching `com.docker.sandbox/credential@1` block in `pi-sandbox.yaml`, then store the secret with `sbx secret set <service>`.
 - **Tweak Herdr settings:** Edit `config/herdr.toml` (validate with `HERDR_CONFIG_PATH=config/herdr.toml herdr config check`).
 

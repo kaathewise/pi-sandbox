@@ -17,9 +17,24 @@ args:
     env: PI_KIT_THINKING_LEVEL
   piVersion:
     default: "1.12.0"
-    description: Pi (@earendil-works/pi-coding-agent) version baked into the image
+    description: Pi (@earendil-works/pi-coding-agent) version baked into the image when piBolt=false
     pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
     buildArg: PI_VERSION
+  piBolt:
+    default: "true"
+    description: Install Pi-Bolt instead of upstream Node Pi and wrap ~/.local/bin/pi -> pi-bolt --herdr-pi
+    enum: ["true", "false"]
+    buildArg: USE_PI_BOLT
+  piBoltVersion:
+    default: "1.7.4"
+    description: Pi-Bolt release version (without leading pi-bolt-v) baked into the image when piBolt=true
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    buildArg: PI_BOLT_VERSION
+  piBoltVariant:
+    default: ""
+    description: Optional Pi-Bolt build variant override (empty auto-detects; e.g. jit, x64-baseline, x64-jit, arm64-jit)
+    enum: ["", "jit", "x64", "x64-baseline", "x64-jit", "arm64", "arm64-jit"]
+    buildArg: PI_BOLT_VARIANT
   herdrVersion:
     default: "0.9.5"
     description: Herdr release version (without leading v) baked into the image
@@ -142,16 +157,6 @@ capabilities:
           env: ["HTTP_PROXY", "HTTPS_PROXY"]
           command: |
             if [ -n "${HTTP_PROXY:-}" ]; then npm config set proxy="$HTTP_PROXY" https-proxy="${HTTPS_PROXY:-$HTTP_PROXY}"; fi
-
-        - description: Register the sandbox MCP gateway
-          user: agent
-          env: ["MCP_GATEWAY_URL", "MCP_SENTINEL_TOKEN_NAME"]
-          command: |
-            set -e
-            [ -n "$MCP_GATEWAY_URL" ] || exit 0
-            pi mcp add mcp-gateway \
-              --url "$MCP_GATEWAY_URL" \
-              --header "Authorization=Bearer $MCP_SENTINEL_TOKEN_NAME"
 
       startup:
         - description: Update apt package cache in background

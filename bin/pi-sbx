@@ -17,6 +17,7 @@ SANDBOX_NAME="$(printf 'pi-%s' "$DEFAULT_SLUG" | cut -c1-63 | sed -E 's/[-.]+$//
 
 MODEL="${PI_SBX_MODEL:-google/gemini-4-neon}"
 THINKING="${PI_SBX_THINKING:-high}"
+PI_BOLT="${PI_SBX_PI_BOLT:-}"
 ACTION="start"
 PI_ARGS=()
 
@@ -36,6 +37,8 @@ Options:
   -n, --name NAME         Sandbox & Herdr machine name (default: $SANDBOX_NAME)
   -m, --model MODEL       Pi model kit arg (default: $MODEL)
   -t, --thinking LEVEL    Thinking level kit arg (default: $THINKING)
+      --pi-bolt           Build/run sandbox with Pi-Bolt instead of Node Pi (default)
+      --no-pi-bolt        Build/run sandbox with upstream Node Pi
   -h, --help              Show this help
 EOF
 }
@@ -62,6 +65,14 @@ while [ $# -gt 0 ]; do
     -t|--thinking)
       THINKING="$2"
       shift 2
+      ;;
+    --pi-bolt)
+      PI_BOLT="true"
+      shift
+      ;;
+    --no-pi-bolt)
+      PI_BOLT="false"
+      shift
       ;;
     -h|--help)
       usage
@@ -136,11 +147,17 @@ fi
 
 # 2. Create or start the sandbox detached in the current directory
 echo "Starting sandbox '$SANDBOX_NAME' for $WORKDIR..."
+KIT_ARGS=(
+  --kit-arg "model=$MODEL"
+  --kit-arg "thinkingLevel=$THINKING"
+)
+if [ -n "$PI_BOLT" ]; then
+  KIT_ARGS+=(--kit-arg "piBolt=$PI_BOLT")
+fi
 sbx run -d \
   --name "$SANDBOX_NAME" \
   "$KIT_DIR" \
-  --kit-arg "model=$MODEL" \
-  --kit-arg "thinkingLevel=$THINKING" \
+  "${KIT_ARGS[@]}" \
   "$WORKDIR"
 
 wait_for_remote_herdr_server() {
