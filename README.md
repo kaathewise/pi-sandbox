@@ -51,12 +51,12 @@ pi-sbx rm
 Options work after any subcommand:
 
 ```bash
-pi-sbx -n my-proj -m google/gemini-3.1-pro-preview -t high -- --continue
+pi-sbx -n my-proj -m google/gemini-4-neon -t high -- --continue
 pi-sbx stop -n my-proj
 pi-sbx rm -n my-proj
 ```
 
-Environment defaults: `PI_SBX_MODEL` (`google/gemini-3.1-pro-preview`), `PI_SBX_THINKING` (`high`).
+Environment defaults: `PI_SBX_MODEL` (`google/gemini-4-neon`), `PI_SBX_THINKING` (`high`).
 
 Validate the kit after making changes:
 
@@ -70,7 +70,7 @@ sbx kit validate /path/to/pi-sandbox
 - **Add Pi packages or extensions:** Add `RUN pi install ...` lines to `pi-sandbox.dockerfile` (the `settings.json` lifecycle hook merges via `jq` so baked packages are preserved).
 - **Add skills:** Drop skill folders (`<skill-name>/SKILL.md`) under `skills/`—the whole directory is copied into `/home/agent/.pi/agent/skills/`.
 - **Add OS packages or tools:** Install as `USER root` in `pi-sandbox.dockerfile` (before `USER agent`).
-- **Update Herdr version:** Bump `args.herdrVersion.default` in `pi-sandbox.yaml` and `ARG HERDR_VERSION` in `pi-sandbox.dockerfile`.
+- **Update Pi or Herdr version:** Bump `args.piVersion.default` / `args.herdrVersion.default` in `pi-sandbox.yaml` (and matching `ARG` defaults in `pi-sandbox.dockerfile`), or pass `--kit-arg piVersion=X.Y.Z`.
 - **Add another LLM provider or allowed domain:** Add hostnames to `capabilities` → `com.docker.sandbox/network-policy@1` and add a matching `com.docker.sandbox/credential@1` block in `pi-sandbox.yaml`, then store the secret with `sbx secret set <service>`.
 - **Tweak Herdr settings:** Edit `config/herdr.toml` (validate with `HERDR_CONFIG_PATH=config/herdr.toml herdr config check`).
 

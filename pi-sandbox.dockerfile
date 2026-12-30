@@ -1,11 +1,15 @@
 FROM docker.io/sbx/pi:latest
 
 ARG TARGETARCH
+ARG PI_VERSION=1.12.0
 ARG HERDR_VERSION=0.9.5
 
-# Install herdr static Linux binary as root
+# Ensure requested Pi version and install herdr static Linux binary as root
 USER root
 RUN set -eux; \
+    if [ "$(pi --version 2>/dev/null || true)" != "${PI_VERSION}" ]; then \
+      npm install -g --ignore-scripts "@earendil-works/pi-coding-agent@${PI_VERSION}"; \
+    fi; \
     case "${TARGETARCH}" in \
       amd64) HERDR_ARCH="x86_64" ;; \
       arm64) HERDR_ARCH="aarch64" ;; \

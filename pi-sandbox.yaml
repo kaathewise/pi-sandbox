@@ -6,7 +6,7 @@ description: Self-contained Pi coding agent sandbox with herdr, pi-web-search, p
 
 args:
   model:
-    default: ""
+    default: "google/gemini-4-neon"
     description: pi model as provider/model or a Google Gemini model ID; empty keeps the CLI default
     pattern: '^[A-Za-z0-9._/:-]*$'
     env: PI_KIT_MODEL
@@ -15,6 +15,11 @@ args:
     description: Thinking level (settings.json defaultThinkingLevel); empty keeps pi's default
     enum: ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"]
     env: PI_KIT_THINKING_LEVEL
+  piVersion:
+    default: "1.12.0"
+    description: Pi (@earendil-works/pi-coding-agent) version baked into the image
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    buildArg: PI_VERSION
   herdrVersion:
     default: "0.9.5"
     description: Herdr release version (without leading v) baked into the image
@@ -22,7 +27,7 @@ args:
     buildArg: HERDR_VERSION
 
 provides:
-  - pi@1.12.0
+  - pi@${{ kit.args.piVersion }}
   - herdr@${{ kit.args.herdrVersion }}
 
 capabilities:

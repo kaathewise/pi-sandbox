@@ -15,7 +15,7 @@ DEFAULT_SLUG="$(basename "$WORKDIR" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a
 [ -n "$DEFAULT_SLUG" ] || DEFAULT_SLUG="workspace"
 SANDBOX_NAME="$(printf 'pi-%s' "$DEFAULT_SLUG" | cut -c1-63 | sed -E 's/[-.]+$//')"
 
-MODEL="${PI_SBX_MODEL:-google/gemini-3.1-pro-preview}"
+MODEL="${PI_SBX_MODEL:-google/gemini-4-neon}"
 THINKING="${PI_SBX_THINKING:-high}"
 ACTION="start"
 PI_ARGS=()
