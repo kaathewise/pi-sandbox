@@ -89,7 +89,7 @@ capabilities:
 
   # Intentionally omitting com.docker.sandbox/agent-context@1 and @2 so sandboxd
   # does not prepend its default preamble or overwrite /home/agent/.pi/agent/AGENTS.md,
-  # which is baked directly into the image from ./AGENTS.md.
+  # which is baked directly into the image from ./pi/agent/AGENTS.md.
 
   - type: com.docker.sandbox/lifecycle@1
     config:

@@ -6,8 +6,8 @@ A self-contained [Docker Sandboxes (`sbx`) v3 workload kit](https://docs.docker.
 
 - **Base image:** `docker.io/sbx/pi:latest` (Debian 13 DHI, Node 24, Pi, git, gh, ripgrep, fd, jq, nested Docker daemon)
 - **Pi packages:** `npm:pi-web-search` (`web_search`, `url_context`) and `git:github.com/sshkeda/pi-read` (native PDF/audio/video `read`)
-- **Herdr:** Static Linux `herdr` binary, `herdr integration install pi`, headless `startup` hook (`setsid -f herdr server`), `config/herdr.toml`, and `skills/herdr-subagents/SKILL.md` (subagents in new tabs)
-- **Custom instructions:** `AGENTS.md` baked directly to `/home/agent/.pi/agent/AGENTS.md` (omits `com.docker.sandbox/agent-context` so `sandboxd` does not prepend its default preamble)
+- **Herdr:** Static Linux `herdr` binary, `herdr integration install pi`, headless `startup` hook (`setsid -f herdr server`), `config/herdr.toml`, and `pi/agent/skills/herdr-subagents/SKILL.md` (subagents in new tabs)
+- **Custom instructions:** `pi/agent/AGENTS.md` baked directly to `/home/agent/.pi/agent/AGENTS.md` (omits `com.docker.sandbox/agent-context` so `sandboxd` does not prepend its default preamble)
 - **Auth & network:** Proxy-managed Google Gemini (`GEMINI_API_KEY` via `sbx secret`), keeping real API keys on the host
 - **Launcher:** `bin/pi-sbx` to start, stop, reconnect, and remove sandboxes from any project directory
 
@@ -66,9 +66,9 @@ sbx kit validate /path/to/pi-sandbox
 
 ## Extending the kit
 
-- **Edit global agent instructions:** Modify `AGENTS.md`. Recreate sandboxes (`pi-sbx rm && pi-sbx`) to bake changes in, or push immediately to a running sandbox with `sbx cp AGENTS.md <name>:/home/agent/.pi/agent/AGENTS.md` and run `/reload` in Pi.
+- **Edit global agent instructions:** Modify `pi/agent/AGENTS.md`. Recreate sandboxes (`pi-sbx rm && pi-sbx`) to bake changes in, or push immediately to a running sandbox with `sbx cp pi/agent/AGENTS.md <name>:/home/agent/.pi/agent/AGENTS.md` and run `/reload` in Pi.
 - **Add Pi packages or extensions:** Add `RUN pi install ...` lines to `pi-sandbox.dockerfile` (the `settings.json` lifecycle hook merges via `jq` so baked packages are preserved).
-- **Add skills:** Drop skill folders (`<skill-name>/SKILL.md`) under `skills/`—the whole directory is copied into `/home/agent/.pi/agent/skills/`.
+- **Add skills, prompts, themes, or other Pi config:** Drop files under `pi/agent/` (e.g. `pi/agent/skills/<skill-name>/SKILL.md`)—the whole directory is copied into `/home/agent/.pi/agent/`.
 - **Add OS packages or tools:** Install as `USER root` in `pi-sandbox.dockerfile` (before `USER agent`).
 - **Update Pi or Herdr version:** Bump `args.piVersion.default` / `args.herdrVersion.default` in `pi-sandbox.yaml` (and matching `ARG` defaults in `pi-sandbox.dockerfile`), or pass `--kit-arg piVersion=X.Y.Z`.
 - **Add another LLM provider or allowed domain:** Add hostnames to `capabilities` → `com.docker.sandbox/network-policy@1` and add a matching `com.docker.sandbox/credential@1` block in `pi-sandbox.yaml`, then store the secret with `sbx secret set <service>`.
@@ -78,10 +78,11 @@ sbx kit validate /path/to/pi-sandbox
 
 ```text
 .
-├── pi-sandbox.yaml                  # sbx v3 workload descriptor
-├── pi-sandbox.dockerfile            # image overlay on docker.io/sbx/pi:latest
-├── AGENTS.md                        # baked ~/.pi/agent/AGENTS.md
-├── config/herdr.toml                # baked ~/.config/herdr/config.toml
-├── skills/herdr-subagents/SKILL.md  # baked ~/.pi/agent/skills/herdr-subagents/SKILL.md
-└── bin/pi-sbx                       # host launcher (start / stop / rm)
+├── pi-sandbox.yaml                           # sbx v3 workload descriptor
+├── pi-sandbox.dockerfile                     # image overlay on docker.io/sbx/pi:latest
+├── pi/agent/                                 # copied into ~/.pi/agent/
+│   ├── AGENTS.md                             # baked ~/.pi/agent/AGENTS.md
+│   └── skills/herdr-subagents/SKILL.md       # baked ~/.pi/agent/skills/herdr-subagents/SKILL.md
+├── config/herdr.toml                         # baked ~/.config/herdr/config.toml
+└── bin/pi-sbx                                # host launcher (start / stop / rm)
 ```

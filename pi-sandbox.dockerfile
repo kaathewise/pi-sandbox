@@ -29,9 +29,8 @@ RUN herdr integration install pi
 RUN pi install npm:pi-web-search
 RUN pi install git:github.com/sshkeda/pi-read
 
-# 3. Bake herdr config, herdr-subagents skill, and custom AGENTS.md
+# 3. Bake herdr config and ~/.pi/agent files (AGENTS.md, skills/, etc.)
 COPY --chown=agent:agent config/herdr.toml /home/agent/.config/herdr/config.toml
-COPY --chown=agent:agent skills /home/agent/.pi/agent/skills
-COPY --chown=agent:agent AGENTS.md /home/agent/.pi/agent/AGENTS.md
+COPY --chown=agent:agent pi/agent /home/agent/.pi/agent
 
 ENTRYPOINT ["pi"]
