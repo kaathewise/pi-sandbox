@@ -1,0 +1,9 @@
+# Herdr configuration for Pi Docker Sandbox
+onboarding = false
+
+[update]
+version_check = false
+manifest_check = false
+
+[ui.sound]
+enabled = false

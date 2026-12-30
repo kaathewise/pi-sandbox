@@ -1,0 +1,166 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: workload
+displayName: Pi Sandbox
+description: Self-contained Pi coding agent sandbox with herdr, pi-web-search, pi-read, and custom AGENTS.md
+
+args:
+  model:
+    default: ""
+    description: pi model as provider/model or a Google Gemini model ID; empty keeps the CLI default
+    pattern: '^[A-Za-z0-9._/:-]*$'
+    env: PI_KIT_MODEL
+  thinkingLevel:
+    default: ""
+    description: Thinking level (settings.json defaultThinkingLevel); empty keeps pi's default
+    enum: ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"]
+    env: PI_KIT_THINKING_LEVEL
+  herdrVersion:
+    default: "0.9.5"
+    description: Herdr release version (without leading v) baked into the image
+    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
+    buildArg: HERDR_VERSION
+
+provides:
+  - pi@1.12.0
+  - herdr@${{ kit.args.herdrVersion }}
+
+capabilities:
+  - type: com.docker.sandbox/sbx@1
+
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      runtime:
+        allow:
+          - generativelanguage.googleapis.com:443
+          - aiplatform.googleapis.com:443
+          - registry.npmjs.org:443
+          - deb.debian.org:80
+          - dhi.io:80
+          - pi.dev:443
+          - herdr.dev:443
+
+  - type: com.docker.sandbox/credential@1
+    name: Google AI access
+    optional: true
+    description: Google AI / Gemini API access (API key)
+    config:
+      service: google
+      phase: runtime
+      apiKey:
+        name: GEMINI_API_KEY
+        proxyManaged: true
+        inject:
+          - domain: generativelanguage.googleapis.com
+            header: x-goog-api-key
+            format: "%s"
+          - domain: aiplatform.googleapis.com
+            header: x-goog-api-key
+            format: "%s"
+
+  - type: com.docker.sandbox/agent-sessions@1
+    optional: true
+    description: Drive pi sessions programmatically
+    config:
+      continue: ["--continue"]
+      list: ["/opt/pi-sessions/list-sessions.sh"]
+      prompt: ["-p", "--", "{{.Prompt}}"]
+      resume: ["--session", "{{.SessionID}}"]
+
+  - type: com.docker.sandbox/agent-interactive-sessions@1
+    optional: true
+    description: Open pi's terminal UI on a chosen session
+    config:
+      continue: ["--continue"]
+      prompt: ["--", "{{.Prompt}}"]
+      resume: ["--session", "{{.SessionID}}"]
+      sessionPicker: ["--resume"]
+
+  - type: com.docker.sandbox/agent-skills@1
+    optional: true
+    config:
+      mode: readonly
+      path: /home/agent/.agents/skills
+
+  # Intentionally omitting com.docker.sandbox/agent-context@1 and @2 so sandboxd
+  # does not prepend its default preamble or overwrite /home/agent/.pi/agent/AGENTS.md,
+  # which is baked directly into the image from ./AGENTS.md.
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - description: Derive a stable per-sandbox /etc/machine-id from SANDBOX_ID
+          user: "0"
+          env: ["SANDBOX_ID"]
+          command: |
+            [ -n "${SANDBOX_ID:-}" ] || exit 0
+            [ -s /etc/machine-id ] && exit 0
+            printf 'sbx-machine-id:%s' "$SANDBOX_ID" | sha256sum | cut -c1-32 > /etc/machine-id
+            mkdir -p /var/lib/dbus
+            ln -sf /etc/machine-id /var/lib/dbus/machine-id
+
+        - description: Ensure ~/.pi/agent is owned by agent before seeding settings
+          user: "0"
+          command: |
+            mkdir -p /home/agent/.pi/agent && chown -R agent:agent /home/agent/.pi
+
+        - description: Merge pi settings.json (project trust, model, thinking level) without clobbering baked packages
+          user: agent
+          command: |
+            set -e
+            model='${{ kit.args.model }}'
+            thinking='${{ kit.args.thinkingLevel }}'
+            settings=/home/agent/.pi/agent/settings.json
+            mkdir -p /home/agent/.pi/agent
+            [ -s "$settings" ] || printf '{}\n' > "$settings"
+            provider=""
+            if [ -n "$model" ]; then
+              provider=google
+              case "$model" in
+                */*) provider=${model%%/*}; model=${model#*/} ;;
+              esac
+            fi
+            tmp=$(mktemp)
+            jq \
+              --arg schema "https://pi.dev/schemas/settings.schema.json" \
+              --arg provider "$provider" \
+              --arg model "$model" \
+              --arg thinking "$thinking" \
+              '.["$schema"] = $schema
+               | .defaultProjectTrust = "always"
+               | if $provider != "" then .defaultProvider = $provider | .defaultModel = $model else . end
+               | if $thinking != "" then .defaultThinkingLevel = $thinking else . end' \
+              "$settings" > "$tmp" && mv "$tmp" "$settings"
+
+        - description: Point npm at the sandbox proxy for pi's runtime package installs
+          user: agent
+          env: ["HTTP_PROXY", "HTTPS_PROXY"]
+          command: |
+            if [ -n "${HTTP_PROXY:-}" ]; then npm config set proxy="$HTTP_PROXY" https-proxy="${HTTPS_PROXY:-$HTTP_PROXY}"; fi
+
+        - description: Register the sandbox MCP gateway
+          user: agent
+          env: ["MCP_GATEWAY_URL", "MCP_SENTINEL_TOKEN_NAME"]
+          command: |
+            set -e
+            [ -n "$MCP_GATEWAY_URL" ] || exit 0
+            pi mcp add mcp-gateway \
+              --url "$MCP_GATEWAY_URL" \
+              --header "Authorization=Bearer $MCP_SENTINEL_TOKEN_NAME"
+
+      startup:
+        - description: Update apt package cache in background
+          user: "0"
+          background: true
+          command:
+            - sh
+            - -c
+            - command -v apt-get > /dev/null 2>&1 && (apt-get update -qq -y > /dev/null 2>&1 || true)
+
+        - description: Start Herdr headless server in background
+          user: agent
+          background: true
+          command:
+            - sh
+            - -c
+            - herdr status --json 2>/dev/null | jq -e '.server.running == true' >/dev/null 2>&1 || setsid -f herdr server </dev/null >/dev/null 2>&1
