@@ -1,6 +1,6 @@
 # pi-sandbox
 
-A self-contained [Docker Sandboxes (`sbx`) v3 workload kit](https://docs.docker.com/sandboxes/kits/) for running [Pi](https://pi.dev) in an isolated microVM, wired directly into your host [Herdr](https://herdr.dev) sidebar over SSH.
+The main goal of this project is to have a minimal Pi setup that runs in sandboxes, while allowing to spawn subagents monitored via a terminal multiplexer (picked Herdr for simplicity). It is essential to keep it as lean as possible.
 
 ## What's included
 
