@@ -28,7 +28,8 @@ RUN set -eux; \
 USER agent
 
 ENV SHELL=/bin/bash \
-    PIBOLT_NO_AUTO_UPDATE=1
+    PIBOLT_NO_AUTO_UPDATE=1 \
+    PI_CLIPBOARD_OSC52=1
 
 RUN mkdir -p /home/agent/.pi/agent/extensions /home/agent/.local/bin
 
@@ -61,6 +62,8 @@ RUN set -eux; \
 
 RUN pi install npm:pi-web-search
 RUN pi install git:github.com/sshkeda/pi-read
+RUN pi install npm:pi-lean-btw
+RUN pi install npm:pi-compact-tools
 
 # Bake herdr config and ~/.pi/agent files (AGENTS.md, skills/, extensions/, etc.)
 COPY --chown=agent:agent config/herdr.toml /home/agent/.config/herdr/config.toml
