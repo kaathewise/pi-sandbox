@@ -2,7 +2,7 @@
 schemaVersion: "3"
 kind: workload
 displayName: Pi Sandbox
-description: Self-contained Pi coding agent sandbox with herdr, pi-web-search, pi-read, and custom AGENTS.md
+description: Self-contained Pi coding agent sandbox with herdr-core, pi-web-search, pi-read, and custom AGENTS.md
 
 args:
   model:
@@ -22,7 +22,7 @@ args:
     buildArg: PI_VERSION
   piBolt:
     default: "true"
-    description: Install Pi-Bolt instead of upstream Node Pi and wrap ~/.local/bin/pi -> pi-bolt --herdr-pi
+    description: Install Pi-Bolt instead of upstream Node Pi and symlink ~/.local/bin/pi -> pi-bolt
     enum: ["true", "false"]
     buildArg: USE_PI_BOLT
   piBoltVersion:
@@ -35,15 +35,15 @@ args:
     description: Optional Pi-Bolt build variant override (empty auto-detects; e.g. jit, x64-baseline, x64-jit, arm64-jit)
     enum: ["", "jit", "x64", "x64-baseline", "x64-jit", "arm64", "arm64-jit"]
     buildArg: PI_BOLT_VARIANT
-  herdrVersion:
-    default: "0.9.5"
-    description: Herdr release version (without leading v) baked into the image
+  herdrCoreVersion:
+    default: "0.1.23"
+    description: herdr-core release version baked into the image
     pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
-    buildArg: HERDR_VERSION
+    buildArg: HERDR_CORE_VERSION
 
 provides:
   - pi@${{ kit.args.piVersion }}
-  - herdr@${{ kit.args.herdrVersion }}
+  - herdr-core@${{ kit.args.herdrCoreVersion }}
 
 capabilities:
   - type: com.docker.sandbox/sbx@1
@@ -58,7 +58,7 @@ capabilities:
           - deb.debian.org:80
           - dhi.io:80
           - pi.dev:443
-          - herdr.dev:443
+          - releases.herdr.dev:443
 
   - type: com.docker.sandbox/credential@1
     name: Google AI access
@@ -166,11 +166,6 @@ capabilities:
             - sh
             - -c
             - command -v apt-get > /dev/null 2>&1 && (apt-get update -qq -y > /dev/null 2>&1 || true)
-
-        - description: Start Herdr headless server in background
-          user: agent
-          background: true
-          command:
-            - /bin/bash
-            - -c
-            - export SHELL=/bin/bash; herdr status --json 2>/dev/null | jq -e '.server.running == true' >/dev/null 2>&1 || setsid -f herdr server </dev/null >/dev/null 2>&1
+        # Note: herdr-core is intentionally NOT started here because lifecycle@1
+        # hooks run with a sanitized environment. bin/pi-sbx persists the full
+        # runtime env to /etc/sandbox-persistent.sh and starts herdr-core via `sbx exec`.

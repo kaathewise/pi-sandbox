@@ -10,10 +10,10 @@ while [ -L "$SCRIPT_PATH" ]; do
 done
 KIT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")/.." && pwd)"
 
+PROG="$(basename "$0")"
 WORKDIR="$PWD"
 DEFAULT_SLUG="$(basename "$WORKDIR" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')"
-[ -n "$DEFAULT_SLUG" ] || DEFAULT_SLUG="workspace"
-SANDBOX_NAME="$(printf 'pi-%s' "$DEFAULT_SLUG" | cut -c1-63 | sed -E 's/[-.]+$//')"
+SANDBOX_NAME="$(printf 'pi-%s' "${DEFAULT_SLUG:-workspace}" | cut -c1-32 | sed -E 's/[-.]+$//')"
 
 MODEL="${PI_SBX_MODEL:-google/gemini-4-neon}"
 THINKING="${PI_SBX_THINKING:-high}"
@@ -24,96 +24,84 @@ PI_ARGS=()
 
 usage() {
   cat <<EOF
-Usage: $(basename "$0") [start|stop|rm] [options] [-- PI_ARGS...]
+Usage: $PROG [start|stop|rm] [options] [-- PI_ARGS...]
 
 Launch, stop, or remove the Pi Docker Sandbox for the current directory and
-manage it as a remote machine in the host's Herdr instance.
+manage it as a remote machine in the host's herdr-core (hc) / Herdr instance.
 
 Commands:
-  start                   Create/start sandbox, connect in host Herdr, and attach to Pi (default)
-  stop                    Disable in host Herdr and stop the sandbox (keeps state)
-  rm                      Remove the sandbox and unregister it from host Herdr
+  start                   Create/start sandbox, connect in host herdr-core, and attach to Pi (default)
+  stop                    Park kept terminals, unregister from host herdr-core, and stop sandbox
+  rm                      Remove the sandbox and unregister it from host herdr-core
 
 Options:
   -n, --name NAME         Sandbox & Herdr machine name (default: $SANDBOX_NAME)
   -m, --model MODEL       Pi model kit arg (default: $MODEL)
   -t, --thinking LEVEL    Thinking level kit arg (default: $THINKING)
-  -d, --detach            Do not attach to the Pi pane after starting
+  -d, --detach            Do not attach to the Pi terminal after starting
       --pi-bolt           Build/run sandbox with Pi-Bolt instead of Node Pi (default)
       --no-pi-bolt        Build/run sandbox with upstream Node Pi
   -h, --help              Show this help
 EOF
 }
 
-if [ $# -gt 0 ]; then
-  case "$1" in
-    start|stop|rm)
-      ACTION="$1"
-      shift
-      ;;
-  esac
-fi
+case "${1:-}" in
+  start|stop|rm) ACTION="$1"; shift ;;
+esac
 
 while [ $# -gt 0 ]; do
   case "$1" in
-    -n|--name)
-      SANDBOX_NAME="$2"
-      shift 2
-      ;;
-    -m|--model)
-      MODEL="$2"
-      shift 2
-      ;;
-    -t|--thinking)
-      THINKING="$2"
-      shift 2
-      ;;
-    -d|--detach)
-      ATTACH="false"
-      shift
-      ;;
-    --pi-bolt)
-      PI_BOLT="true"
-      shift
-      ;;
-    --no-pi-bolt)
-      PI_BOLT="false"
-      shift
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    --)
-      shift
-      PI_ARGS=("$@")
-      break
-      ;;
-    *)
-      echo "Unknown option: $1" >&2
-      usage >&2
-      exit 1
-      ;;
+    -n|--name)     [ $# -ge 2 ] || { echo "Option $1 requires a value" >&2; exit 1; }; SANDBOX_NAME="$2"; shift 2 ;;
+    -m|--model)    [ $# -ge 2 ] || { echo "Option $1 requires a value" >&2; exit 1; }; MODEL="$2"; shift 2 ;;
+    -t|--thinking) [ $# -ge 2 ] || { echo "Option $1 requires a value" >&2; exit 1; }; THINKING="$2"; shift 2 ;;
+    -d|--detach)   ATTACH="false"; shift ;;
+    --pi-bolt)     PI_BOLT="true"; shift ;;
+    --no-pi-bolt)  PI_BOLT="false"; shift ;;
+    -h|--help)     usage; exit 0 ;;
+    --)            shift; PI_ARGS=("$@"); break ;;
+    *)             echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
 done
 
 SSH_HOST="${SANDBOX_NAME}.sbx"
 
-find_machine_id() {
-  herdr machine list --json 2>/dev/null \
-    | jq -r --arg label "$SANDBOX_NAME" --arg host "$SSH_HOST" \
-        '.[] | select(.label == $label or .target == $host) | .id' \
+find_machine() {
+  hc machine ls --json 2>/dev/null \
+    | jq -r --arg name "$SANDBOX_NAME" --arg host "$SSH_HOST" \
+        '.machines[]? | select(.name == $name or .target == $host or .host == $host) | .name' \
     | head -n 1 || true
 }
 
-# Close any persistent Herdr OpenSSH ControlMaster mux bound to an old sandbox
-# instance of $SSH_HOST (herdr uses ControlPersist=600, which otherwise keeps a
-# stale `sbx ssh proxy <name>.sbx` alive and triggers "sandbox identity changed").
+machine_connected() {
+  hc ls --json 2>/dev/null \
+    | jq -e --arg m "$1" 'any(.machines[]?; .name == $m and .state == "connected")' >/dev/null 2>&1
+}
+
+find_existing_pi() {
+  hc ls --json 2>/dev/null \
+    | jq -r --arg prefix "${1}/" --arg where "${SANDBOX_NAME} / main" --arg cwd "$WORKDIR" '
+        .terminals[]?
+        | select((.address // "") | startswith($prefix))
+        | select(.name == "main" or .where == $where or (.cwd == $cwd and ((.agent // "") | test("^pi"))))
+        | "\(.address)\t\(.agent // "")"
+      ' \
+    | head -n 1 || true
+}
+
+find_herdr_app() {
+  local bin
+  for bin in "$(command -v herdr-app 2>/dev/null || true)" \
+             "/Applications/Herdr.app/Contents/MacOS/Herdr" \
+             "$HOME/Applications/Herdr.app/Contents/MacOS/Herdr"; do
+    [ -n "$bin" ] && [ -x "$bin" ] && { printf '%s\n' "$bin"; return 0; }
+  done
+  return 1
+}
+
+# Close lingering sbx ssh proxies for $SSH_HOST (prevents stale host identity errors).
 close_stale_ssh_proxy() {
   local pids
-  pids="$(ps -eo pid=,args= | awk -v host="$SSH_HOST" '
-    $0 ~ /(^|\/)sbx ssh proxy / && $NF == host { print $1 }
-  ' || true)"
+  pids="$(ps -eo pid=,args= | awk -v host="$SSH_HOST" '$0 ~ /(^|\/)sbx ssh proxy / && $NF == host { print $1 }' || true)"
   if [ -n "$pids" ]; then
     # shellcheck disable=SC2086
     kill -TERM $pids 2>/dev/null || true
@@ -121,29 +109,32 @@ close_stale_ssh_proxy() {
   fi
 }
 
-if [ "$ACTION" = "stop" ]; then
-  MACHINE_ID="$(find_machine_id)"
-  if [ -n "$MACHINE_ID" ]; then
-    echo "Disabling Herdr machine '$SANDBOX_NAME' ($MACHINE_ID)..."
-    herdr machine disable "$MACHINE_ID"
+unregister_machine() {
+  local machine
+  machine="$(find_machine)"
+  if [ -n "$machine" ]; then
+    echo "Removing Herdr machine '$machine' from host..."
+    hc machine rm "$machine"
   fi
   close_stale_ssh_proxy
-  echo "Stopping sandbox '$SANDBOX_NAME'..."
-  sbx stop "$SANDBOX_NAME"
-  exit 0
-fi
+}
 
-if [ "$ACTION" = "rm" ]; then
-  MACHINE_ID="$(find_machine_id)"
-  if [ -n "$MACHINE_ID" ]; then
-    echo "Removing Herdr machine '$SANDBOX_NAME' ($MACHINE_ID)..."
-    herdr machine remove "$MACHINE_ID"
-  fi
-  close_stale_ssh_proxy
-  echo "Removing sandbox '$SANDBOX_NAME'..."
-  sbx rm --force "$SANDBOX_NAME"
-  exit 0
-fi
+case "$ACTION" in
+  stop)
+    echo "Stopping herdr-core inside '$SANDBOX_NAME' (parking kept terminals)..."
+    sbx exec "$SANDBOX_NAME" -- hc server stop >/dev/null 2>&1 || true
+    unregister_machine
+    echo "Stopping sandbox '$SANDBOX_NAME'..."
+    sbx stop "$SANDBOX_NAME"
+    exit 0
+    ;;
+  rm)
+    unregister_machine
+    echo "Removing sandbox '$SANDBOX_NAME'..."
+    sbx rm --force "$SANDBOX_NAME"
+    exit 0
+    ;;
+esac
 
 # 1. Ensure sbx SSH config (*.sbx) is installed on the host
 if ! grep -qi "docker sandboxes" "$HOME/.ssh/config" 2>/dev/null; then
@@ -153,99 +144,91 @@ fi
 
 # 2. Create or start the sandbox detached in the current directory
 echo "Starting sandbox '$SANDBOX_NAME' for $WORKDIR..."
-KIT_ARGS=(
-  --kit-arg "model=$MODEL"
-  --kit-arg "thinkingLevel=$THINKING"
-)
-if [ -n "$PI_BOLT" ]; then
-  KIT_ARGS+=(--kit-arg "piBolt=$PI_BOLT")
-fi
-sbx run -d \
-  --name "$SANDBOX_NAME" \
-  "$KIT_DIR" \
-  "${KIT_ARGS[@]}" \
-  "$WORKDIR"
+KIT_ARGS=(--kit-arg "model=$MODEL" --kit-arg "thinkingLevel=$THINKING")
+[ -n "$PI_BOLT" ] && KIT_ARGS+=(--kit-arg "piBolt=$PI_BOLT")
+sbx run -d --name "$SANDBOX_NAME" "$KIT_DIR" "${KIT_ARGS[@]}" "$WORKDIR"
 
-wait_for_remote_herdr_server() {
+# 3. Persist sandbox runtime env for login shells (used by herdr-core's
+#    HC_LOGIN_CAPTURE probe) and start remote herdr-core
+sbx exec "$SANDBOX_NAME" -- bash -c '
+  export -p | grep -vE "^declare -x (PWD|OLDPWD|SHLVL|_|BASH_ENV)=" > /etc/sandbox-persistent.sh
+  hc server status --json >/dev/null 2>&1 && exit 0
+  hc server start >/dev/null 2>&1 || true
   for _ in $(seq 1 25); do
-    if sbx exec "$SANDBOX_NAME" -- sh -c \
-      'herdr status --json 2>/dev/null | jq -e ".server.running == true and .server.capabilities.detached_server_daemon == true" >/dev/null 2>&1'; then
-      return 0
-    fi
+    hc server status --json >/dev/null 2>&1 && exit 0
     sleep 0.2
   done
-  echo "Warning: Herdr server inside '$SANDBOX_NAME' did not report ready in time." >&2
-}
+  exit 1
+' || echo "Warning: herdr-core inside '$SANDBOX_NAME' did not report ready in time." >&2
 
-# 3. Wait for the kit's startup hook to bring up Herdr server, then register/reconnect
-wait_for_remote_herdr_server
-
-MACHINE_ID="$(find_machine_id)"
-if [ -n "$MACHINE_ID" ]; then
-  echo "Reconnecting existing Herdr machine '$SANDBOX_NAME' ($MACHINE_ID)..."
-  herdr machine enable "$MACHINE_ID" >/dev/null 2>&1 || true
-  herdr machine reconnect "$MACHINE_ID"
+# 4. Register/verify remote machine in host herdr-core
+MACHINE_NAME="$(find_machine)"
+if [ -n "$MACHINE_NAME" ] && machine_connected "$MACHINE_NAME"; then
+  echo "Connected to existing Herdr machine '$MACHINE_NAME' ($SSH_HOST)."
 else
+  [ -n "$MACHINE_NAME" ] && hc machine rm "$MACHINE_NAME" >/dev/null 2>&1 || true
   close_stale_ssh_proxy
-  echo "Adding '$SSH_HOST' to host Herdr as '$SANDBOX_NAME'..."
-  herdr machine add "$SSH_HOST" --label "$SANDBOX_NAME" </dev/null
-  MACHINE_ID="$(find_machine_id)"
-fi
-
-MACHINE_REF="${MACHINE_ID:-$SANDBOX_NAME}"
-
-# 4. Ensure a workspace in $WORKDIR exists on the remote Herdr with pi running
-existing_pi_pane="$(herdr --machine "$MACHINE_REF" pane list 2>/dev/null \
-  | jq -r --arg cwd "$WORKDIR" '
-      .result.panes[]?
-      | select((.cwd == $cwd or .foreground_cwd == $cwd) and (.agent == "pi" or .agent_session.agent == "pi"))
-      | .pane_id
-    ' \
-  | head -n 1 || true)"
-
-pi_pane_id=""
-if [ -n "$existing_pi_pane" ]; then
-  echo "Pi is already running in remote Herdr pane $existing_pi_pane ($WORKDIR)."
-  pi_pane_id="$existing_pi_pane"
-else
-  pane_id="$(herdr --machine "$MACHINE_REF" pane list 2>/dev/null \
-    | jq -r --arg cwd "$WORKDIR" '
-        .result.panes[]?
-        | select(.cwd == $cwd and .agent == null and .agent_session == null)
-        | .pane_id
-      ' \
-    | head -n 1 || true)"
-
-  if [ -z "$pane_id" ]; then
-    pane_id="$(herdr --machine "$MACHINE_REF" workspace create --cwd "$WORKDIR" \
-      | jq -r '.result.root_pane.pane_id')"
-  fi
-
-  echo "Starting pi inside remote Herdr pane $pane_id ($WORKDIR)..."
-  started=0
-  for _ in 1 2 3 4 5; do
-    sleep 0.3
-    if [ ${#PI_ARGS[@]} -gt 0 ]; then
-      herdr --machine "$MACHINE_REF" agent start main --kind pi --pane "$pane_id" --timeout 30000 -- "${PI_ARGS[@]}" >/dev/null 2>&1 && { started=1; break; }
-    else
-      herdr --machine "$MACHINE_REF" agent start main --kind pi --pane "$pane_id" --timeout 30000 >/dev/null 2>&1 && { started=1; break; }
-    fi
+  echo "Adding '$SSH_HOST' to host herdr-core as '$SANDBOX_NAME'..."
+  hc machine add "$SSH_HOST" --name "$SANDBOX_NAME" </dev/null
+  MACHINE_NAME="$SANDBOX_NAME"
+  for _ in $(seq 1 25); do
+    machine_connected "$MACHINE_NAME" && break
+    sleep 0.2
   done
+  machine_connected "$MACHINE_NAME" || echo "Warning: host herdr-core did not finish connecting to '$MACHINE_NAME' in time." >&2
+fi
 
-  if [ "$started" -eq 1 ]; then
-    pi_pane_id="$pane_id"
+# 5. Ensure a kept Pi terminal exists (in a Herdr.app space if running, else via hc run)
+pi_target=""
+pi_agent=""
+IFS=$'\t' read -r pi_target pi_agent <<< "$(find_existing_pi "$MACHINE_NAME")"
+if [ -n "$pi_target" ]; then
+  if [[ "$pi_agent" == pi* ]]; then
+    echo "Pi is already running in remote terminal $pi_target ($WORKDIR)."
   else
-    echo "Warning: could not auto-start pi in pane $pane_id (pane may already be busy)." >&2
+    # Terminal was recovered as a shell after `pi-sbx stop` (no OSC 7577 resume
+    # record yet); re-exec pi inside the existing tab so we don't duplicate spaces.
+    echo "Relaunching pi in recovered terminal $pi_target ($WORKDIR)..."
+    pi_cmd="exec pi"
+    for arg in ${PI_ARGS[@]+"${PI_ARGS[@]}"}; do
+      pi_cmd+=" $(printf '%q' "$arg")"
+    done
+    hc send "$pi_target" "$pi_cmd" >/dev/null
+  fi
+else
+  echo "Starting pi on '$MACHINE_NAME' ($WORKDIR)..."
+  HERDR_APP="$(find_herdr_app || true)"
+  if [ -n "$HERDR_APP" ] && "$HERDR_APP" status >/dev/null 2>&1; then
+    argv_json="$(jq -nc --args '["pi"] + $ARGS.positional' -- ${PI_ARGS[@]+"${PI_ARGS[@]}"})"
+    for _ in $(seq 1 15); do
+      if space_json="$("$HERDR_APP" do space.new \
+        --name "$SANDBOX_NAME" \
+        --machine "$MACHINE_NAME" \
+        --folder "$WORKDIR" \
+        --tab main \
+        --argv "$argv_json" \
+        --focus false 2>/dev/null)"; then
+        pi_target="$(printf '%s\n' "$space_json" | jq -r '.terminal // empty' || true)"
+        [ -n "$pi_target" ] && break
+      fi
+      sleep 0.2
+    done
+  fi
+
+  if [ -z "$pi_target" ]; then
+    run_json="$(hc run --bg --keep --json --on "$MACHINE_NAME" --cwd "$WORKDIR" --name main -- pi ${PI_ARGS[@]+"${PI_ARGS[@]}"})"
+    pi_target="$(printf '%s\n' "$run_json" | jq -r '.address // empty' || true)"
+    [ -n "$pi_target" ] || pi_target="${MACHINE_NAME}/main"
   fi
 fi
 
-# 5. Direct-attach to the Pi pane unless --detach or non-interactive
-if [ "$ATTACH" = "true" ] && [ -n "$pi_pane_id" ] && [ -t 0 ] && [ -t 1 ]; then
-  echo "Attaching to Pi in remote Herdr pane $pi_pane_id (detach with Ctrl-b q)..."
-  sbx exec -it "$SANDBOX_NAME" -- herdr agent attach "$pi_pane_id" --takeover
-  echo "Detached from '$SANDBOX_NAME' (still running in host Herdr, SSH: $SSH_HOST)."
-  echo "Reattach with '$(basename "$0") -n $SANDBOX_NAME', stop with '$(basename "$0") stop -n $SANDBOX_NAME', or remove with '$(basename "$0") rm -n $SANDBOX_NAME'."
+# 6. Direct-attach to the Pi terminal unless --detach or non-interactive
+if [ "$ATTACH" = "true" ] && [ -n "$pi_target" ] && [ -t 0 ] && [ -t 1 ]; then
+  echo "Attaching to Pi in remote terminal $pi_target (detach with Ctrl-\\)..."
+  hc attach "$pi_target"
+  echo "Detached from '$SANDBOX_NAME' (still running in Herdr, SSH: $SSH_HOST)."
+  echo "Reattach with '$PROG -n $SANDBOX_NAME', stop with '$PROG stop -n $SANDBOX_NAME', or remove with '$PROG rm -n $SANDBOX_NAME'."
 else
-  echo "Ready: sandbox '$SANDBOX_NAME' is available in host Herdr (SSH: $SSH_HOST)."
-  echo "Stop with '$(basename "$0") stop -n $SANDBOX_NAME', restart with '$(basename "$0")', or remove with '$(basename "$0") rm -n $SANDBOX_NAME'."
+  echo "Ready: sandbox '$SANDBOX_NAME' is available in Herdr (SSH: $SSH_HOST)."
+  echo "Stop with '$PROG stop -n $SANDBOX_NAME', restart with '$PROG', or remove with '$PROG rm -n $SANDBOX_NAME'."
 fi

@@ -1,79 +1,97 @@
 ---
 name: herdr-subagents
-description: "Launch, track, and communicate with subagents using Herdr. Use this skill when managing subagents for parallel tasks."
+description: "Launch, track, and communicate with Pi subagents using herdr-core (hc). Use this skill when managing subagents for parallel tasks."
 ---
 
-# Herdr Subagents
+# Herdr Subagents (`hc`)
 
-This skill describes how to launch, monitor, and communicate with subagents using Herdr.
+This skill describes how to launch, monitor, communicate with, and clean up Pi subagents using `herdr-core` (`hc`).
 
 ## 1. Launch a subagent
 
-Always create a new **workspace** for the subagent (do not split the current pane and do not add tabs to the current workspace):
+Start a background `pi` subagent with a unique name (1–32 chars of `a-z`, `0-9`, `-`, `_`). When run inside an `hc` terminal (`$HC_TERMINAL_ID` is set), the new terminal is automatically registered as a child of your terminal:
 
 ```bash
-herdr workspace create --cwd "$PWD" --label <unique-agent-name> --no-focus
+hc run --bg --cwd "$PWD" --name <unique-agent-name> -- pi
 ```
 
-Extract `.result.root_pane.pane_id` (and `.result.workspace.workspace_id` for cleanup later) from the JSON response, then start a `pi` subagent in that pane (always use `--kind pi`):
+Wait for Pi to finish starting up and report `idle` before sending its first prompt:
 ```bash
-herdr agent start <unique-agent-name> --kind pi --pane <returned-pane-id>
+hc wait <unique-agent-name> --timeout 30
 ```
-*Note: `herdr agent start` waits for interactive readiness (default `--timeout 30000`). If the returned status is not yet `idle`, run `herdr agent wait <unique-agent-name> --until idle` before interacting with it.*
+
+When launching multiple subagents in parallel, start all of them with `hc run --bg ... -- pi` first, then wait once for all of them to finish booting:
+```bash
+hc wait --children all --timeout 30
+```
 
 ### Forking parent context (optional)
 
 By default, start a fresh subagent for self-contained tasks or unbiased reviews. If the subagent needs the parent's prior conversation history (e.g., parallel exploration from deep investigation context), call the `fork_session` tool first to create a clean forked session file ending at the last completed turn (excluding the current user prompt and in-flight tool calls), then launch the subagent with `--session`:
 
 ```bash
-herdr agent start <unique-agent-name> --kind pi --pane <returned-pane-id> -- --session "<forked-session-file>"
+hc run --bg --cwd "$PWD" --name <unique-agent-name> -- pi --session "<forked-session-file>"
+hc wait <unique-agent-name> --timeout 30
 ```
 
 This opens the newly forked session without modifying the parent's session. Note that the forked subagent inherits the full prior context size (increasing input token cost).
 
-## 2. Track subagent's state
+## 2. Send messages to a subagent
 
-To list all active agents (their names, statuses, and `workspace_id`s):
+Submit tasks or follow-up instructions using `hc send` (pastes text and presses Enter).
+
+For a single subagent, pass `--wait` to wait for the turn it starts (timeout is in seconds, default `180`):
 ```bash
-herdr agent list
+hc send <unique-agent-name> "Your task description here." --wait --timeout 180
 ```
 
-To monitor a specific subagent's lifecycle state (such as `idle`, `working`, `blocked`, or `done`), retrieve its status:
+For parallel subagents, send to each without `--wait`, then wait for all (or the first) to finish:
 ```bash
-herdr agent get <unique-agent-name>
+hc send <agent-1> "First task."
+hc send <agent-2> "Second task."
+hc wait --children all --timeout 180   # wait until no child is working
+# or:
+hc wait --children any --timeout 180   # return on the first child update (done, blocked, error, or message)
 ```
 
-To block execution until the subagent reaches a specific state:
+- Use `--if idle` with `hc send` to send only when the subagent is idle.
+- `hc send` refuses to type into a `blocked` terminal unless `--force` is passed.
+- If a subagent is blocked on a UI dialog or prompt, send named keys (`enter`, `esc`, `tab`, `up`, `down`, `ctrl+c`, etc.):
+  ```bash
+  hc keys <unique-agent-name> enter
+  ```
+
+## 3. Track subagent state & read output
+
+Always inspect the returned state after `hc wait`—it returns on `done`, `blocked`, `error`, or exit, not only on success. Do not poll with `sleep`.
+
+List live terminals (and their states):
 ```bash
-herdr agent wait <unique-agent-name> --until <desired-state> --timeout 120000
+hc ls
 ```
 
-To inspect the subagent's terminal output to understand its progress (outputs plain text, not JSON):
+Inspect a specific subagent's detailed state (`working`, `idle`, `done`, `blocked`, `error`):
 ```bash
-herdr agent read <unique-agent-name> --source recent-unwrapped --lines 120
+hc get <unique-agent-name>
 ```
 
-## 3. Send messages to subagent
-
-Submit tasks or messages to the subagent using the `prompt` command. Using `--wait` automatically waits for a settled state (`idle`, `done`, or `blocked`) after submission:
+Read a subagent's current screen and scrollback output:
 ```bash
-herdr agent prompt <unique-agent-name> "Your task description here." --wait --timeout 120000
+hc read <unique-agent-name> --lines 120
 ```
 
-If the subagent is blocked on a UI or prompt, you can send logical keys:
-```bash
-herdr agent send-keys <unique-agent-name> enter
-```
+## 4. Receive results from subagents
 
-## 4. Send messages to parent
+Subagents communicate back to the parent primarily through their terminal output, which the parent reads with `hc read`.
 
-Subagents communicate back to the parent agent primarily through their terminal output, which the parent reads using `herdr agent read`. 
-
-For complex or large responses, the parent should explicitly instruct the subagent in its prompt to write the final response to a Markdown file in a temporary directory and reply *only* with the file path. The parent agent can then read that file directly from the filesystem.
+For complex or large responses, instruct the subagent in its prompt to write the final response to a Markdown file in a temporary directory and reply *only* with the file path. The parent agent can then read that file directly from the filesystem.
 
 ## 5. Clean up a subagent
 
-There is no `herdr agent stop` command. When a subagent is finished, close its workspace using the `.result.workspace.workspace_id` returned by `herdr workspace create` (or from `herdr agent list`):
+When a subagent is finished, stop its process and remove the terminal:
 ```bash
-herdr workspace close <workspace-id>
+hc kill <unique-agent-name>
+hc rm <unique-agent-name>
 ```
+
+*(Child terminals also end automatically when the parent terminal ends, unless launched with `--outlive-parent`.)*

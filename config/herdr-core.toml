@@ -1,0 +1,3 @@
+# herdr-core configuration for Pi Docker Sandbox
+shell = ["/bin/bash"]
+restore_screen = true
