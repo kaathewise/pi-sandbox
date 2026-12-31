@@ -52,7 +52,7 @@ RUN set -eux; \
 
 RUN pi install npm:pi-web-search
 RUN pi install git:github.com/sshkeda/pi-read
-RUN pi install npm:pi-lean-btw
+RUN pi install npm:@lanlance/pi-btw
 RUN pi install npm:pi-compact-tools
 
 # Bake herdr-core config and ~/.pi/agent files (AGENTS.md, skills/, extensions/, etc.)
