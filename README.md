@@ -1,12 +1,15 @@
 # pi-sandbox
 
-The main goal of this project is to have a minimal Pi setup that runs in sandboxes, while allowing to spawn subagents monitored via a terminal multiplexer (picked Herdr for simplicity). It is essential to keep it as lean as possible.
+Opinionated pi sandbox tweaked to my personal preferences.
+
+The main goal is to have a minimal Pi setup that runs in sandboxes, while allowing to spawn subagents monitored via a terminal multiplexer (picked Herdr for simplicity). It is essential to keep it as lean as possible.
 
 ## What's included
 
-- **Base image:** `docker.io/sbx/pi:latest` (Debian 13 DHI, Node 24, Pi, git, gh, ripgrep, fd, jq, nested Docker daemon)
-- **Pi-Bolt runtime (default):** Installs [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) into `~/.pi-bolt` and wraps `~/.local/bin/pi` → `pi-bolt --herdr-pi` (switch back to upstream Node Pi with `--kit-arg piBolt=false` or `pi-sbx --no-pi-bolt`)
-- **Pi packages:** `npm:pi-web-search` (`web_search`, `url_context`) and `git:github.com/sshkeda/pi-read` (native PDF/audio/video `read`)
+- **Base image:** `docker.io/sbx/pi:latest` (Debian 13 DHI, Node 24, Pi, git, gh, ripgrep, fd, jq, nested Docker daemon), configured with `bash` as the default shell (`SHELL=/bin/bash`) and OSC 52 clipboard support (`PI_CLIPBOARD_OSC52=1`)
+- **Pi-Bolt runtime (default):** Installs [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) into `~/.pi-bolt` (`PIBOLT_NO_AUTO_UPDATE=1`) and wraps `~/.local/bin/pi` → `pi-bolt --herdr-pi` (switch back to upstream Node Pi with `--kit-arg piBolt=false` or `pi-sbx --no-pi-bolt`)
+- **Pi packages:** `npm:pi-web-search` (`web_search`, `url_context`), `git:github.com/sshkeda/pi-read` (native PDF/audio/video `read`), `npm:pi-lean-btw` (`/btw` side questions reusing prompt cache), and `npm:pi-compact-tools` (compact tool rows, preconfigured to `claude` style via `pi/agent/compact-tools.json`)
+- **Pi extensions:** `pi/agent/extensions/fork-session.ts` (`fork_session` tool to cleanly fork the current session at the last completed turn for subagents)
 - **Herdr:** Static Linux `herdr` binary, `herdr integration install pi` (for upstream Pi; Pi-Bolt uses its built-in Herdr integration via `--herdr-pi`), headless `startup` hook (`setsid -f herdr server`), `config/herdr.toml`, and `pi/agent/skills/herdr-subagents/SKILL.md` (subagents in new workspaces)
 - **Custom instructions:** `pi/agent/AGENTS.md` baked directly to `/home/agent/.pi/agent/AGENTS.md` (omits `com.docker.sandbox/agent-context` so `sandboxd` does not prepend its default preamble)
 - **Auth & network:** Proxy-managed Google Gemini (`GEMINI_API_KEY` via `sbx secret`), keeping real API keys on the host
@@ -69,11 +72,11 @@ sbx kit validate /path/to/pi-sandbox
 ## Extending the kit
 
 - **Edit global agent instructions:** Modify `pi/agent/AGENTS.md`. Recreate sandboxes (`pi-sbx rm && pi-sbx`) to bake changes in, or push immediately to a running sandbox with `sbx cp pi/agent/AGENTS.md <name>:/home/agent/.pi/agent/AGENTS.md` and run `/reload` in Pi.
-- **Add Pi packages or extensions:** Add `RUN pi install ...` lines to `pi-sandbox.dockerfile` (the `settings.json` lifecycle hook merges via `jq` so baked packages are preserved).
-- **Add skills, prompts, themes, or other Pi config:** Drop files under `pi/agent/` (e.g. `pi/agent/skills/<skill-name>/SKILL.md`)—the whole directory is copied into `/home/agent/.pi/agent/`.
+- **Add Pi packages:** Add `RUN pi install ...` lines to `pi-sandbox.dockerfile` (the `settings.json` lifecycle hook merges via `jq` so baked packages are preserved).
+- **Add local extensions, skills, prompts, themes, or other Pi config:** Drop files under `pi/agent/` (e.g. `pi/agent/extensions/`, `pi/agent/skills/<skill-name>/SKILL.md`, `pi/agent/compact-tools.json`)—the whole directory is copied into `/home/agent/.pi/agent/`.
 - **Add OS packages or tools:** Install as `USER root` in `pi-sandbox.dockerfile` (before `USER agent`).
 - **Switch between Pi-Bolt and upstream Pi:** Pi-Bolt is enabled by default; pass `--no-pi-bolt` to `pi-sbx`, `--kit-arg piBolt=false` to `sbx run`, or `--build-arg USE_PI_BOLT=false` to `docker build` to use upstream Node Pi (optional `--kit-arg piBoltVariant=jit|x64-baseline|...` when using Pi-Bolt).
-- **Update Pi, Pi-Bolt, or Herdr version:** Bump `args.piVersion.default` / `args.piBoltVersion.default` / `args.herdrVersion.default` in `pi-sandbox.yaml` (and matching `ARG` defaults in `pi-sandbox.dockerfile`), or pass `--kit-arg piVersion=X.Y.Z` / `--kit-arg piBoltVersion=X.Y.Z`.
+- **Update Pi, Pi-Bolt, or Herdr version:** Bump `args.piVersion.default` / `args.piBoltVersion.default` / `args.herdrVersion.default` in `pi-sandbox.yaml` (and matching `ARG` defaults in `pi-sandbox.dockerfile`), or pass `--kit-arg piVersion=X.Y.Z` / `--kit-arg piBoltVersion=X.Y.Z` / `--kit-arg herdrVersion=X.Y.Z`.
 - **Add another LLM provider or allowed domain:** Add hostnames to `capabilities` → `com.docker.sandbox/network-policy@1` and add a matching `com.docker.sandbox/credential@1` block in `pi-sandbox.yaml`, then store the secret with `sbx secret set <service>`.
 - **Tweak Herdr settings:** Edit `config/herdr.toml` (validate with `HERDR_CONFIG_PATH=config/herdr.toml herdr config check`).
 
@@ -85,6 +88,8 @@ sbx kit validate /path/to/pi-sandbox
 ├── pi-sandbox.dockerfile                     # image overlay on docker.io/sbx/pi:latest
 ├── pi/agent/                                 # copied into ~/.pi/agent/
 │   ├── AGENTS.md                             # baked ~/.pi/agent/AGENTS.md
+│   ├── compact-tools.json                    # pi-compact-tools config (claude style)
+│   ├── extensions/fork-session.ts            # fork_session tool for subagents
 │   └── skills/herdr-subagents/SKILL.md       # baked ~/.pi/agent/skills/herdr-subagents/SKILL.md
 ├── config/herdr.toml                         # baked ~/.config/herdr/config.toml
 └── bin/pi-sbx                                # host launcher (start / stop / rm)
