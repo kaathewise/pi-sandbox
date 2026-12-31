@@ -18,6 +18,7 @@ SANDBOX_NAME="$(printf 'pi-%s' "$DEFAULT_SLUG" | cut -c1-63 | sed -E 's/[-.]+$//
 MODEL="${PI_SBX_MODEL:-google/gemini-4-neon}"
 THINKING="${PI_SBX_THINKING:-high}"
 PI_BOLT="${PI_SBX_PI_BOLT:-}"
+ATTACH="${PI_SBX_ATTACH:-true}"
 ACTION="start"
 PI_ARGS=()
 
@@ -29,7 +30,7 @@ Launch, stop, or remove the Pi Docker Sandbox for the current directory and
 manage it as a remote machine in the host's Herdr instance.
 
 Commands:
-  start                   Create/start sandbox and connect in host Herdr (default)
+  start                   Create/start sandbox, connect in host Herdr, and attach to Pi (default)
   stop                    Disable in host Herdr and stop the sandbox (keeps state)
   rm                      Remove the sandbox and unregister it from host Herdr
 
@@ -37,6 +38,7 @@ Options:
   -n, --name NAME         Sandbox & Herdr machine name (default: $SANDBOX_NAME)
   -m, --model MODEL       Pi model kit arg (default: $MODEL)
   -t, --thinking LEVEL    Thinking level kit arg (default: $THINKING)
+  -d, --detach            Do not attach to the Pi pane after starting
       --pi-bolt           Build/run sandbox with Pi-Bolt instead of Node Pi (default)
       --no-pi-bolt        Build/run sandbox with upstream Node Pi
   -h, --help              Show this help
@@ -65,6 +67,10 @@ while [ $# -gt 0 ]; do
     -t|--thinking)
       THINKING="$2"
       shift 2
+      ;;
+    -d|--detach)
+      ATTACH="false"
+      shift
       ;;
     --pi-bolt)
       PI_BOLT="true"
@@ -197,8 +203,10 @@ existing_pi_pane="$(herdr --machine "$MACHINE_REF" pane list 2>/dev/null \
     ' \
   | head -n 1 || true)"
 
+pi_pane_id=""
 if [ -n "$existing_pi_pane" ]; then
   echo "Pi is already running in remote Herdr pane $existing_pi_pane ($WORKDIR)."
+  pi_pane_id="$existing_pi_pane"
 else
   pane_id="$(herdr --machine "$MACHINE_REF" pane list 2>/dev/null \
     | jq -r --arg cwd "$WORKDIR" '
@@ -224,10 +232,20 @@ else
     fi
   done
 
-  if [ "$started" -ne 1 ]; then
+  if [ "$started" -eq 1 ]; then
+    pi_pane_id="$pane_id"
+  else
     echo "Warning: could not auto-start pi in pane $pane_id (pane may already be busy)." >&2
   fi
 fi
 
-echo "Ready: sandbox '$SANDBOX_NAME' is available in host Herdr (SSH: $SSH_HOST)."
-echo "Stop with '$(basename "$0") stop -n $SANDBOX_NAME', restart with '$(basename "$0")', or remove with '$(basename "$0") rm -n $SANDBOX_NAME'."
+# 5. Direct-attach to the Pi pane unless --detach or non-interactive
+if [ "$ATTACH" = "true" ] && [ -n "$pi_pane_id" ] && [ -t 0 ] && [ -t 1 ]; then
+  echo "Attaching to Pi in remote Herdr pane $pi_pane_id (detach with Ctrl-b q)..."
+  sbx exec -it "$SANDBOX_NAME" -- herdr agent attach "$pi_pane_id" --takeover
+  echo "Detached from '$SANDBOX_NAME' (still running in host Herdr, SSH: $SSH_HOST)."
+  echo "Reattach with '$(basename "$0") -n $SANDBOX_NAME', stop with '$(basename "$0") stop -n $SANDBOX_NAME', or remove with '$(basename "$0") rm -n $SANDBOX_NAME'."
+else
+  echo "Ready: sandbox '$SANDBOX_NAME' is available in host Herdr (SSH: $SSH_HOST)."
+  echo "Stop with '$(basename "$0") stop -n $SANDBOX_NAME', restart with '$(basename "$0")', or remove with '$(basename "$0") rm -n $SANDBOX_NAME'."
+fi

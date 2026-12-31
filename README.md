@@ -39,8 +39,11 @@ The main goal is to have a minimal Pi setup that runs in sandboxes, while allowi
 From any project directory:
 
 ```bash
-# Create/start sandbox, register in host Herdr, and launch pi in this folder
+# Create/start sandbox, register in host Herdr, launch pi, and attach directly to its pane (Ctrl-b q to detach)
 pi-sbx
+
+# Start without attaching to the Pi pane
+pi-sbx -d
 
 # Stop cleanly (disables in host Herdr first so SSH reconnects don't wake it)
 pi-sbx stop
@@ -61,7 +64,7 @@ pi-sbx stop -n my-proj
 pi-sbx rm -n my-proj
 ```
 
-Environment defaults: `PI_SBX_MODEL` (`google/gemini-4-neon`), `PI_SBX_THINKING` (`high`), `PI_SBX_PI_BOLT` (`true`/`false`, unset uses kit default `true`).
+Environment defaults: `PI_SBX_MODEL` (`google/gemini-4-neon`), `PI_SBX_THINKING` (`high`), `PI_SBX_PI_BOLT` (`true`/`false`, unset uses kit default `true`), `PI_SBX_ATTACH` (`true`/`false`, default `true`).
 
 Validate the kit after making changes:
 
