@@ -3,6 +3,7 @@ schemaVersion: "3"
 kind: workload
 displayName: Pi Sandbox
 description: Self-contained Pi coding agent sandbox with herdr-core, pi-web-search, pi-read, and custom AGENTS.md
+sourceUrl: https://github.com/kaathewise/pi-sandbox
 
 args:
   model:
@@ -15,25 +16,15 @@ args:
     description: Thinking level (settings.json defaultThinkingLevel); empty keeps pi's default
     enum: ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"]
     env: PI_KIT_THINKING_LEVEL
-  piVersion:
-    default: "1.12.0"
-    description: Pi (@earendil-works/pi-coding-agent) version baked into the image when piBolt=false
-    pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
-    buildArg: PI_VERSION
-  piBolt:
-    default: "true"
-    description: Install Pi-Bolt instead of upstream Node Pi and symlink ~/.local/bin/pi -> pi-bolt
-    enum: ["true", "false"]
-    buildArg: USE_PI_BOLT
   piBoltVersion:
     default: "1.7.4"
-    description: Pi-Bolt release version (without leading pi-bolt-v) baked into the image when piBolt=true
+    description: Pi-Bolt release version (without leading pi-bolt-v) baked into the image
     pattern: '^[0-9]+\.[0-9]+\.[0-9]+$'
     buildArg: PI_BOLT_VERSION
   piBoltVariant:
     default: ""
-    description: Optional Pi-Bolt build variant override (empty auto-detects; e.g. jit, x64-baseline, x64-jit, arm64-jit)
-    enum: ["", "jit", "x64", "x64-baseline", "x64-jit", "arm64", "arm64-jit"]
+    description: Optional Pi-Bolt arm64 build variant override (empty auto-detects; e.g. jit, arm64, arm64-jit)
+    enum: ["", "jit", "arm64", "arm64-jit"]
     buildArg: PI_BOLT_VARIANT
   herdrCoreVersion:
     default: "0.1.23"
@@ -42,7 +33,7 @@ args:
     buildArg: HERDR_CORE_VERSION
 
 provides:
-  - pi@${{ kit.args.piVersion }}
+  - pi-bolt@${{ kit.args.piBoltVersion }}
   - herdr-core@${{ kit.args.herdrCoreVersion }}
 
 capabilities:

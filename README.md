@@ -6,22 +6,23 @@ The main goal is to have a minimal Pi setup that runs in sandboxes, while allowi
 
 ## What's included
 
-- **Base image:** `docker.io/sbx/pi:latest` (Debian 13 DHI, Node 24, Pi, git, gh, ripgrep, fd, jq, nested Docker daemon), configured with `bash` as the default shell (`SHELL=/bin/bash`) and OSC 52 clipboard support (`PI_CLIPBOARD_OSC52=1`)
-- **Pi-Bolt runtime (default):** Installs [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) into `~/.pi-bolt` (`PIBOLT_NO_AUTO_UPDATE=1`) and symlinks `~/.local/bin/pi` → `pi-bolt` (switch back to upstream Node Pi with `--kit-arg piBolt=false` or `pi-sbx --no-pi-bolt`). Both Pi 1.12+ and Pi-Bolt natively emit OSC 7501 status and OSC 7577 resume records for `herdr-core`, so no Herdr extension or wrapper is needed
-- **Pi packages:** `npm:pi-web-search` (`web_search`, `url_context`), `git:github.com/sshkeda/pi-read` (native PDF/audio/video `read`), `npm:pi-lean-btw` (`/btw` side questions reusing prompt cache), and `npm:pi-compact-tools` (compact tool rows, preconfigured to `claude` style via `pi/agent/compact-tools.json`)
+- **Base image:** `docker.io/sbx/pi:latest` (`linux/arm64` for Apple Silicon; Debian 13 DHI, Node 24, git, gh, ripgrep, fd, jq, nested Docker daemon), configured with `bash` as the default shell (`SHELL=/bin/bash`) and OSC 52 clipboard support (`PI_CLIPBOARD_OSC52=1`)
+- **Pi-Bolt runtime:** Installs [Pi-Bolt](https://github.com/opensec-git/Pi-Bolt) into `~/.pi-bolt` (`PIBOLT_NO_AUTO_UPDATE=1`) and symlinks `~/.local/bin/pi` → `pi-bolt`. Pi-Bolt natively emits OSC 7501 status and OSC 7577 resume records for `herdr-core`, so no Herdr extension or wrapper is needed
+- **Pi packages:** `npm:pi-web-search` (`web_search`, `url_context`), `git:github.com/sshkeda/pi-read` (native PDF/audio/video `read`), `npm:@lanlance/pi-btw` (`/btw` side questions reusing prompt cache), and `npm:pi-compact-tools` (compact tool rows, preconfigured to `claude` style via `pi/agent/compact-tools.json`)
 - **Pi extensions:** `pi/agent/extensions/fork-session.ts` (`fork_session` tool to cleanly fork the current session at the last completed turn for subagents)
-- **Herdr (`herdr-core`):** Static Linux `herdr-core` (`hc`) binary (started via `sbx exec` by `bin/pi-sbx` so it inherits the full sandbox runtime environment), `config/herdr-core.toml`, and `pi/agent/skills/herdr-subagents/SKILL.md` (subagent orchestration via `hc`)
+- **Herdr (`herdr-core`):** Static Linux arm64 `herdr-core` (`hc`) binary (started via `sbx exec` by `bin/pi-sbx` so it inherits the full sandbox runtime environment), `config/herdr-core.toml`, and `pi/agent/skills/herdr-subagents/SKILL.md` (subagent orchestration via `hc`)
 - **Custom instructions:** `pi/agent/AGENTS.md` baked directly to `/home/agent/.pi/agent/AGENTS.md` (omits `com.docker.sandbox/agent-context` so `sandboxd` does not prepend its default preamble)
 - **Auth & network:** Proxy-managed Google Gemini (`GEMINI_API_KEY` via `sbx secret`), keeping real API keys on the host
-- **Launcher:** `bin/pi-sbx` to start, stop, reconnect, and remove sandboxes from any project directory
+- **Prebuilt GHCR image & CI:** `.github/workflows/build-kit.yml` builds and publishes `ghcr.io/kaathewise/pi-sandbox:latest` natively on `ubuntu-24.04-arm` whenever kit files change on `main`
+- **Launcher:** `bin/pi-sbx` to start, stop, reconnect, and remove sandboxes from any project directory (uses the prebuilt GHCR image by default; `--local` builds from the local checkout)
 
 ## Prerequisites (one-time)
 
-1. **Docker Buildx OCI exporter** (needed for local v3 source kits):
+1. **Allow GHCR kit pulls in `sbx`:**
    ```bash
-   docker buildx create --name sbx-builder --driver docker-container --use
+   sbx settings set kit.allowedSources '["docker.io/","ghcr.io/kaathewise/"]'
    ```
-   *(Or enable **Use containerd for pulling and storing images** in Docker Desktop Settings → General.)*
+   *(If the GHCR package is private, also authenticate via `sbx secret set --registry ghcr.io` or `docker login ghcr.io`. To make it public, change package visibility in GitHub → Packages → `pi-sandbox` → Package settings.)*
 
 2. **Install Herdr / `herdr-core` (`hc`) on the host:**
    ```bash
@@ -41,6 +42,8 @@ The main goal is to have a minimal Pi setup that runs in sandboxes, while allowi
    mkdir -p ~/.local/bin
    ln -sf "$(pwd)/bin/pi-sbx" ~/.local/bin/pi-sbx
    ```
+
+*(Optional, only needed for local source builds with `pi-sbx --local` if you prefer host Docker Buildx over `sbx-kit-builder`: `docker buildx create --name sbx-builder --driver docker-container --use` or enable **Use containerd for pulling and storing images** in Docker Desktop Settings → General.)*
 
 ## Usage
 
@@ -67,12 +70,13 @@ Options work after any subcommand:
 
 ```bash
 pi-sbx -n my-proj -m google/gemini-4-neon -t high -- --continue
-pi-sbx --no-pi-bolt -n my-proj-node
+pi-sbx --local -n my-proj-dev
+pi-sbx -k ghcr.io/kaathewise/pi-sandbox:sha-1234567
 pi-sbx stop -n my-proj
 pi-sbx rm -n my-proj
 ```
 
-Environment defaults: `PI_SBX_MODEL` (`google/gemini-4-neon`), `PI_SBX_THINKING` (`high`), `PI_SBX_PI_BOLT` (`true`/`false`, unset uses kit default `true`), `PI_SBX_ATTACH` (`true`/`false`, default `true`).
+Environment defaults: `PI_SBX_KIT` (`ghcr.io/kaathewise/pi-sandbox:latest`), `PI_SBX_MODEL` (`google/gemini-4-neon`), `PI_SBX_THINKING` (`high`), `PI_SBX_ATTACH` (`true`/`false`, default `true`).
 
 Validate the kit after making changes:
 
@@ -82,12 +86,11 @@ sbx kit validate /path/to/pi-sandbox
 
 ## Extending the kit
 
-- **Edit global agent instructions:** Modify `pi/agent/AGENTS.md`. Recreate sandboxes (`pi-sbx rm && pi-sbx`) to bake changes in, or push immediately to a running sandbox with `sbx cp pi/agent/AGENTS.md <name>:/home/agent/.pi/agent/AGENTS.md` and run `/reload` in Pi.
+- **Edit global agent instructions:** Modify `pi/agent/AGENTS.md`. Push to `main` (GitHub Actions rebuilds and publishes `ghcr.io/kaathewise/pi-sandbox:latest`) or test locally with `pi-sbx rm && pi-sbx --local`, or push immediately to a running sandbox with `sbx cp pi/agent/AGENTS.md <name>:/home/agent/.pi/agent/AGENTS.md` and run `/reload` in Pi.
 - **Add Pi packages:** Add `RUN pi install ...` lines to `pi-sandbox.dockerfile` (the `settings.json` lifecycle hook merges via `jq` so baked packages are preserved).
 - **Add local extensions, skills, prompts, themes, or other Pi config:** Drop files under `pi/agent/` (e.g. `pi/agent/extensions/`, `pi/agent/skills/<skill-name>/SKILL.md`, `pi/agent/compact-tools.json`)—the whole directory is copied into `/home/agent/.pi/agent/`.
 - **Add OS packages or tools:** Install as `USER root` in `pi-sandbox.dockerfile` (before `USER agent`).
-- **Switch between Pi-Bolt and upstream Pi:** Pi-Bolt is enabled by default; pass `--no-pi-bolt` to `pi-sbx`, `--kit-arg piBolt=false` to `sbx run`, or `--build-arg USE_PI_BOLT=false` to `docker build` to use upstream Node Pi (optional `--kit-arg piBoltVariant=jit|x64-baseline|...` when using Pi-Bolt).
-- **Update Pi, Pi-Bolt, or `herdr-core` version:** Bump `args.piVersion.default` / `args.piBoltVersion.default` / `args.herdrCoreVersion.default` in `pi-sandbox.yaml` (and matching `ARG` defaults in `pi-sandbox.dockerfile`), or pass `--kit-arg piVersion=X.Y.Z` / `--kit-arg piBoltVersion=X.Y.Z` / `--kit-arg herdrCoreVersion=X.Y.Z`.
+- **Update Pi-Bolt or `herdr-core` version:** Bump `args.piBoltVersion.default` / `args.herdrCoreVersion.default` in `pi-sandbox.yaml` (and matching `ARG` defaults in `pi-sandbox.dockerfile`). Optional arm64 variant override: `--kit-arg piBoltVariant=jit|arm64|arm64-jit` when building locally.
 - **Add another LLM provider or allowed domain:** Add hostnames to `capabilities` → `com.docker.sandbox/network-policy@1` and add a matching `com.docker.sandbox/credential@1` block in `pi-sandbox.yaml`, then store the secret with `sbx secret set <service>`.
 - **Tweak `herdr-core` settings:** Edit `config/herdr-core.toml`.
 
@@ -95,8 +98,9 @@ sbx kit validate /path/to/pi-sandbox
 
 ```text
 .
+├── .github/workflows/build-kit.yml           # native arm64 CI build & push to GHCR
 ├── pi-sandbox.yaml                           # sbx v3 workload descriptor
-├── pi-sandbox.dockerfile                     # image overlay on docker.io/sbx/pi:latest
+├── pi-sandbox.dockerfile                     # arm64 image overlay on docker.io/sbx/pi:latest
 ├── pi/agent/                                 # copied into ~/.pi/agent/
 │   ├── AGENTS.md                             # baked ~/.pi/agent/AGENTS.md
 │   ├── compact-tools.json                    # pi-compact-tools config (claude style)

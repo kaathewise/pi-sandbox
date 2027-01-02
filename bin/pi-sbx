@@ -15,9 +15,9 @@ WORKDIR="$PWD"
 DEFAULT_SLUG="$(basename "$WORKDIR" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9-]+/-/g; s/^-+//; s/-+$//')"
 SANDBOX_NAME="$(printf 'pi-%s' "${DEFAULT_SLUG:-workspace}" | cut -c1-32 | sed -E 's/[-.]+$//')"
 
+KIT_REF="${PI_SBX_KIT:-ghcr.io/kaathewise/pi-sandbox:latest}"
 MODEL="${PI_SBX_MODEL:-google/gemini-4-neon}"
 THINKING="${PI_SBX_THINKING:-high}"
-PI_BOLT="${PI_SBX_PI_BOLT:-}"
 ATTACH="${PI_SBX_ATTACH:-true}"
 ACTION="start"
 PI_ARGS=()
@@ -36,11 +36,11 @@ Commands:
 
 Options:
   -n, --name NAME         Sandbox & Herdr machine name (default: $SANDBOX_NAME)
+  -k, --kit REF           Kit OCI image or local path (default: $KIT_REF)
+      --local             Build from local kit directory ($KIT_DIR) instead of GHCR image
   -m, --model MODEL       Pi model kit arg (default: $MODEL)
   -t, --thinking LEVEL    Thinking level kit arg (default: $THINKING)
   -d, --detach            Do not attach to the Pi terminal after starting
-      --pi-bolt           Build/run sandbox with Pi-Bolt instead of Node Pi (default)
-      --no-pi-bolt        Build/run sandbox with upstream Node Pi
   -h, --help              Show this help
 EOF
 }
@@ -52,11 +52,11 @@ esac
 while [ $# -gt 0 ]; do
   case "$1" in
     -n|--name)     [ $# -ge 2 ] || { echo "Option $1 requires a value" >&2; exit 1; }; SANDBOX_NAME="$2"; shift 2 ;;
+    -k|--kit)      [ $# -ge 2 ] || { echo "Option $1 requires a value" >&2; exit 1; }; KIT_REF="$2"; shift 2 ;;
+    --local)       KIT_REF="$KIT_DIR"; shift ;;
     -m|--model)    [ $# -ge 2 ] || { echo "Option $1 requires a value" >&2; exit 1; }; MODEL="$2"; shift 2 ;;
     -t|--thinking) [ $# -ge 2 ] || { echo "Option $1 requires a value" >&2; exit 1; }; THINKING="$2"; shift 2 ;;
     -d|--detach)   ATTACH="false"; shift ;;
-    --pi-bolt)     PI_BOLT="true"; shift ;;
-    --no-pi-bolt)  PI_BOLT="false"; shift ;;
     -h|--help)     usage; exit 0 ;;
     --)            shift; PI_ARGS=("$@"); break ;;
     *)             echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -109,6 +109,16 @@ close_stale_ssh_proxy() {
   fi
 }
 
+sandbox_status() {
+  sbx ls --json 2>/dev/null \
+    | jq -r --arg name "$1" '
+        (if type == "array" then . else (.sandboxes // []) end)[]?
+        | select(.name == $name)
+        | .status // ""
+      ' \
+    | head -n 1 || true
+}
+
 unregister_machine() {
   local machine
   machine="$(find_machine)"
@@ -143,10 +153,14 @@ if ! grep -qi "docker sandboxes" "$HOME/.ssh/config" 2>/dev/null; then
 fi
 
 # 2. Create or start the sandbox detached in the current directory
-echo "Starting sandbox '$SANDBOX_NAME' for $WORKDIR..."
-KIT_ARGS=(--kit-arg "model=$MODEL" --kit-arg "thinkingLevel=$THINKING")
-[ -n "$PI_BOLT" ] && KIT_ARGS+=(--kit-arg "piBolt=$PI_BOLT")
-sbx run -d --name "$SANDBOX_NAME" "$KIT_DIR" "${KIT_ARGS[@]}" "$WORKDIR"
+if [ -n "$(sandbox_status "$SANDBOX_NAME")" ]; then
+  echo "Starting existing sandbox '$SANDBOX_NAME'..."
+  sbx run -d --name "$SANDBOX_NAME"
+else
+  echo "Creating sandbox '$SANDBOX_NAME' for $WORKDIR (kit: $KIT_REF)..."
+  KIT_ARGS=(--kit-arg "model=$MODEL" --kit-arg "thinkingLevel=$THINKING")
+  sbx run -d --name "$SANDBOX_NAME" "$KIT_REF" "${KIT_ARGS[@]}" "$WORKDIR"
+fi
 
 # 3. Persist sandbox runtime env for login shells (used by herdr-core's
 #    HC_LOGIN_CAPTURE probe) and start remote herdr-core
